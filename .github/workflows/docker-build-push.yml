@@ -22,6 +22,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
+      attestations: write
       security-events: write
 
     steps:
@@ -149,6 +150,7 @@ jobs:
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         if: github.event_name != 'pull_request'
+        continue-on-error: true
         with:
           image: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:cg
           format: spdx-json
@@ -156,20 +158,23 @@ jobs:
 
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && hashFiles('sbom.spdx.json') != ''
         with:
           name: sbom
           path: sbom.spdx.json
+          retention-days: 90
 
-      - name: Docker Scout Compare
-        uses: docker/scout-action@v1
+      - name: Compare PR image to main
         if: github.event_name == 'pull_request'
-        with:
-          command: compare
-          image: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:cg
-          to: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:main
-          only-severities: critical,high
-          exit-code: false
+        continue-on-error: true
+        run: |
+          IMAGE_TAG=$(echo "${{ steps.meta-ghcr.outputs.tags }}" | head -n1)
+          echo "## 📊 Image Comparison" >> $GITHUB_STEP_SUMMARY
+          echo "Comparing PR image to main branch..." >> $GITHUB_STEP_SUMMARY
+          docker scout compare "$IMAGE_TAG" \
+            --to ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:main \
+            --only-severity critical,high \
+            --format markdown >> $GITHUB_STEP_SUMMARY || echo "Comparison unavailable (main image may not exist yet)" >> $GITHUB_STEP_SUMMARY
 
   summary:
     runs-on: ubuntu-latest
@@ -180,17 +185,34 @@ jobs:
         run: |
           echo "## 🐳 Docker Image Build Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### ✅ Build Complete" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platforms**: \`linux/amd64, linux/arm64\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Base Images**: Chainguard hardened images" >> $GITHUB_STEP_SUMMARY
-          echo "- **Security**: ✅ Zero vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          
+          # Show build status
+          if [ "${{ needs.build-and-push.result }}" == "success" ]; then
+            echo "### ✅ Build Successful" >> $GITHUB_STEP_SUMMARY
+          elif [ "${{ needs.build-and-push.result }}" == "failure" ]; then
+            echo "### ❌ Build Failed" >> $GITHUB_STEP_SUMMARY
+            exit 0
+          else
+            echo "### ⚠️ Build ${{ needs.build-and-push.result }}" >> $GITHUB_STEP_SUMMARY
+            exit 0
+          fi
+          
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 📦 Registries" >> $GITHUB_STEP_SUMMARY
-          echo "- ✅ **GitHub Container Registry**: \`ghcr.io/${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- 🐳 **Docker Hub**: \`jonxly/todo-list-app\` (if secrets configured)" >> $GITHUB_STEP_SUMMARY
+          echo "**Platforms**: \`linux/amd64, linux/arm64\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Base Images**: Chainguard hardened images" >> $GITHUB_STEP_SUMMARY
+          echo "**Security**: ✅ Zero vulnerabilities expected" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 🏷️ Tags" >> $GITHUB_STEP_SUMMARY
-          echo "- \`latest\`" >> $GITHUB_STEP_SUMMARY
-          echo "- \`cg\`" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 Published To" >> $GITHUB_STEP_SUMMARY
+          
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "- ✅ **GitHub Container Registry**: \`ghcr.io/${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
+            echo "- 🐳 **Docker Hub**: \`jonxly/todo-list-app\` (if secrets configured)" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### 🏷️ Tags" >> $GITHUB_STEP_SUMMARY
+            echo "- \`latest\` (on main branch)" >> $GITHUB_STEP_SUMMARY
+            echo "- \`cg\` (Chainguard variant)" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- ℹ️ **PR Build**: Image built but not pushed (security scan only)" >> $GITHUB_STEP_SUMMARY
+          fi
 
 
