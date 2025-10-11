@@ -28,7 +28,7 @@ This repository now includes a complete, production-ready CI/CD pipeline with se
 Modified:
   ├── package.json              # Updated all dependencies to secure versions
   ├── compose.yaml              # Switched to Chainguard MariaDB
-  └── Dockerfile.cg2           # Fixed CMD for Chainguard images
+  └── Dockerfile.cg            # Fixed CMD for Chainguard images
 
 Created:
   ├── .github/
@@ -37,7 +37,6 @@ Created:
   │   │   ├── README.md               # Complete documentation
   │   │   └── QUICKSTART.md           # Quick setup guide
   │   └── dependabot.yml              # Auto dependency updates
-  ├── Dockerfile.cg1           # Alternative Chainguard build
   └── DEPLOYMENT.md            # This file
 ```
 
@@ -47,7 +46,7 @@ Created:
 
 ```bash
 # Stage all changes
-git add .github/ Dockerfile.cg1 Dockerfile.cg2 package.json compose.yaml
+git add .github/ Dockerfile.cg package.json compose.yaml DEPLOYMENT.md
 
 # Commit
 git commit -m "feat: Add CI/CD pipeline with Chainguard hardened images
@@ -179,7 +178,7 @@ docker scout compare \
 
 ## 🏗️ Architecture
 
-### Multi-Stage Build (Dockerfile.cg2)
+### Multi-Stage Build (Dockerfile.cg)
 
 ```dockerfile
 # Stage 1: Build with full tooling
@@ -308,7 +307,7 @@ npm audit fix
 # Test locally
 npm test
 # Rebuild
-docker build -f Dockerfile.cg2 -t test .
+docker build -f Dockerfile.cg -t test .
 docker scout cves test
 ```
 
