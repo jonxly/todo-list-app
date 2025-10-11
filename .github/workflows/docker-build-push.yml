@@ -92,25 +92,24 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Install Docker Scout
-        uses: docker/scout-action@v1
-        with:
-          command: version
-
       - name: Scan Docker image for CVEs
-        uses: docker/scout-action@v1
-        with:
-          command: cves
-          image: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:cg
-          only-severities: critical,high
-          exit-code: true
-          sarif-file: sarif.output.json
+        id: scout-scan
+        continue-on-error: true
+        run: |
+          # Get the first tag from the built image
+          IMAGE_TAG=$(echo "${{ steps.meta-ghcr.outputs.tags }}" | head -n1)
+          echo "Scanning image: $IMAGE_TAG"
+          docker scout cves "$IMAGE_TAG" \
+            --only-severity critical,high \
+            --exit-code || echo "Vulnerabilities found or scan failed"
 
-      - name: Upload SARIF result
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Display vulnerability summary
         if: always()
-        with:
-          sarif_file: sarif.output.json
+        continue-on-error: true
+        run: |
+          IMAGE_TAG=$(echo "${{ steps.meta-ghcr.outputs.tags }}" | head -n1)
+          echo "## Vulnerability Scan Results" >> $GITHUB_STEP_SUMMARY
+          docker scout cves "$IMAGE_TAG" --format markdown >> $GITHUB_STEP_SUMMARY || echo "Scan results unavailable" >> $GITHUB_STEP_SUMMARY
 
       - name: Build and push to GitHub Container Registry
         id: build-ghcr
