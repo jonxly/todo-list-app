@@ -79,12 +79,12 @@ jobs:
             type=raw,value=cg,enable={{is_default_branch}}
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build Docker image
+      - name: Build Docker image for scanning
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Dockerfile.cg
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: false
           load: true
           tags: ${{ steps.meta-ghcr.outputs.tags }}
