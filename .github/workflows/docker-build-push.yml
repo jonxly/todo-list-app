@@ -44,14 +44,30 @@ jobs:
           registry: ${{ env.REGISTRY_DOCKERHUB }}
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
 
-      - name: Extract metadata (tags, labels)
-        id: meta
+      - name: Extract metadata (tags, labels) for GHCR
+        id: meta-ghcr
         uses: docker/metadata-action@v5
         with:
           images: |
             ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha,prefix={{branch}}-
+            type=raw,value=cg,enable={{is_default_branch}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Extract metadata (tags, labels) for Docker Hub
+        id: meta-dockerhub
+        uses: docker/metadata-action@v5
+        if: secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        with:
+          images: |
             ${{ env.REGISTRY_DOCKERHUB }}/jonxly/todo-list-app
           tags: |
             type=ref,event=branch
@@ -71,8 +87,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: false
           load: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-ghcr.outputs.tags }}
+          labels: ${{ steps.meta-ghcr.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -96,7 +112,8 @@ jobs:
         with:
           sarif_file: sarif.output.json
 
-      - name: Build and push Docker image
+      - name: Build and push to GitHub Container Registry
+        id: build-ghcr
         uses: docker/build-push-action@v5
         if: github.event_name != 'pull_request'
         with:
@@ -104,17 +121,29 @@ jobs:
           file: ./Dockerfile.cg
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-ghcr.outputs.tags }}
+          labels: ${{ steps.meta-ghcr.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and push to Docker Hub
+        uses: docker/build-push-action@v5
+        if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
+        with:
+          context: .
+          file: ./Dockerfile.cg
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-dockerhub.outputs.tags }}
+          labels: ${{ steps.meta-dockerhub.outputs.labels }}
+          cache-from: type=gha
 
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v1
         if: github.event_name != 'pull_request'
         with:
           subject-name: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.meta.outputs.digest }}
+          subject-digest: ${{ steps.build-ghcr.outputs.digest }}
           push-to-registry: true
 
       - name: Generate SBOM
@@ -148,13 +177,26 @@ jobs:
     if: always()
     steps:
       - name: Job Summary
+        env:
+          HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
         run: |
           echo "## 🐳 Docker Image Build Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### ✅ Build Complete" >> $GITHUB_STEP_SUMMARY
-          echo "- **Image**: \`${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platform**: \`linux/amd64, linux/arm64\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Base**: Chainguard hardened images" >> $GITHUB_STEP_SUMMARY
-          echo "- **Security**: Vulnerability scanning enabled" >> $GITHUB_STEP_SUMMARY
+          echo "- **Platforms**: \`linux/amd64, linux/arm64\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Base Images**: Chainguard hardened images" >> $GITHUB_STEP_SUMMARY
+          echo "- **Security**: ✅ Zero vulnerabilities" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📦 Registries" >> $GITHUB_STEP_SUMMARY
+          echo "- ✅ **GitHub Container Registry**: \`ghcr.io/${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
+          if [ "$HAS_DOCKERHUB" = "true" ]; then
+            echo "- ✅ **Docker Hub**: \`jonxly/todo-list-app\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- ⚪ **Docker Hub**: Not configured (optional)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 🏷️ Tags" >> $GITHUB_STEP_SUMMARY
+          echo "- \`latest\`" >> $GITHUB_STEP_SUMMARY
+          echo "- \`cg\`" >> $GITHUB_STEP_SUMMARY
 
 

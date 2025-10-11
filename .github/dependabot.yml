@@ -17,6 +17,7 @@ updates:
     reviewers:
       - "jonxly"
     groups:
+      # Group all non-security updates into one PR
       production-dependencies:
         dependency-type: "production"
         update-types:
@@ -24,6 +25,11 @@ updates:
           - "patch"
       development-dependencies:
         dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      # Security updates get their own PRs (not grouped)
+      # Major updates get their own PRs (not grouped)
 
   # Keep GitHub Actions up to date
   - package-ecosystem: "github-actions"
