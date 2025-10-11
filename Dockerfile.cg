@@ -1,0 +1,14 @@
+FROM cgr.dev/chainguard/node:latest-dev AS build
+WORKDIR /app
+# Copy package manifest
+COPY package.json ./
+# Install dependencies using npm instead of yarn
+RUN npm install --omit=dev
+COPY . .
+
+# Runtime stage – minimal base
+FROM cgr.dev/chainguard/node:latest
+WORKDIR /app
+COPY --from=build /app /app
+EXPOSE 3000
+CMD ["src/index.js"]
