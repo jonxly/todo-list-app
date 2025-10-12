@@ -11,16 +11,14 @@ on:
       - main
 
 env:
-  REGISTRY_GHCR: ghcr.io
-  REGISTRY_DOCKERHUB: docker.io
-  IMAGE_NAME: ${{ github.repository }}
+  REGISTRY: docker.io
+  IMAGE_NAME: jonxly/todo-list-app
 
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
       id-token: write
       attestations: write
       security-events: write
@@ -32,44 +30,19 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY_GHCR }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         if: github.event_name != 'pull_request'
-        continue-on-error: true
         with:
-          registry: ${{ env.REGISTRY_DOCKERHUB }}
+          registry: ${{ env.REGISTRY }}
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for GHCR
-        id: meta-ghcr
+      - name: Extract metadata (tags, labels)
+        id: meta
         uses: docker/metadata-action@v5
         with:
-          images: |
-            ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=sha,prefix={{branch}}-
-            type=raw,value=cg,enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Extract metadata (tags, labels) for Docker Hub
-        id: meta-dockerhub
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            ${{ env.REGISTRY_DOCKERHUB }}/jonxly/todo-list-app
+          images: ${{ env.IMAGE_NAME }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -88,8 +61,8 @@ jobs:
           platforms: linux/amd64
           push: false
           load: true
-          tags: ${{ steps.meta-ghcr.outputs.tags }}
-          labels: ${{ steps.meta-ghcr.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -98,7 +71,7 @@ jobs:
         continue-on-error: true
         with:
           command: cves
-          image: ${{ fromJSON(steps.meta-ghcr.outputs.json).tags[0] }}
+          image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           only-severities: critical,high
           exit-code: false
           sarif-file: sarif.output.json
@@ -111,8 +84,8 @@ jobs:
         with:
           sarif_file: sarif.output.json
 
-      - name: Build and push to GitHub Container Registry
-        id: build-ghcr
+      - name: Build and push to Docker Hub
+        id: build-push
         uses: docker/build-push-action@v5
         if: github.event_name != 'pull_request'
         with:
@@ -120,30 +93,18 @@ jobs:
           file: ./Dockerfile.cg
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta-ghcr.outputs.tags }}
-          labels: ${{ steps.meta-ghcr.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-      - name: Build and push to Docker Hub
-        uses: docker/build-push-action@v5
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-        with:
-          context: .
-          file: ./Dockerfile.cg
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-dockerhub.outputs.tags }}
-          labels: ${{ steps.meta-dockerhub.outputs.labels }}
-          cache-from: type=gha
 
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v1
         if: github.event_name != 'pull_request'
+        continue-on-error: true
         with:
-          subject-name: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.build-ghcr.outputs.digest }}
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.build-push.outputs.digest }}
           push-to-registry: true
 
       - name: Generate SBOM
@@ -151,7 +112,7 @@ jobs:
         if: github.event_name != 'pull_request'
         continue-on-error: true
         with:
-          image: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:cg
+          image: ${{ env.IMAGE_NAME }}:cg
           format: spdx-json
           output-file: sbom.spdx.json
 
@@ -169,8 +130,8 @@ jobs:
         continue-on-error: true
         with:
           command: compare
-          image: ${{ fromJSON(steps.meta-ghcr.outputs.json).tags[0] }}
-          to: ${{ env.REGISTRY_GHCR }}/${{ env.IMAGE_NAME }}:main
+          image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
+          to: ${{ env.IMAGE_NAME }}:main
           only-severities: critical,high
           exit-code: false
           summary: true
@@ -204,12 +165,12 @@ jobs:
           echo "### 📦 Published To" >> $GITHUB_STEP_SUMMARY
           
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "- ✅ **GitHub Container Registry**: \`ghcr.io/${{ github.repository }}\`" >> $GITHUB_STEP_SUMMARY
-            echo "- 🐳 **Docker Hub**: \`jonxly/todo-list-app\` (if secrets configured)" >> $GITHUB_STEP_SUMMARY
+            echo "- 🐳 **Docker Hub**: \`jonxly/todo-list-app\`" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "### 🏷️ Tags" >> $GITHUB_STEP_SUMMARY
             echo "- \`latest\` (on main branch)" >> $GITHUB_STEP_SUMMARY
             echo "- \`cg\` (Chainguard variant)" >> $GITHUB_STEP_SUMMARY
+            echo "- \`main\` (branch name)" >> $GITHUB_STEP_SUMMARY
           else
             echo "- ℹ️ **PR Build**: Image built but not pushed (security scan only)" >> $GITHUB_STEP_SUMMARY
           fi
