@@ -98,14 +98,83 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Generate artifact attestation
-        uses: actions/attest-build-provenance@v1
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.7.0
+        if: github.event_name != 'pull_request'
+
+      - name: Sign container image with Cosign
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        with:
-          subject-name: ${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.build-push.outputs.digest }}
-          push-to-registry: true
+        env:
+          DIGEST: ${{ steps.build-push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          echo "Signing image with Cosign (keyless)"
+          images=""
+          for tag in ${TAGS}; do
+            images+="${tag}@${DIGEST} "
+          done
+          cosign sign --yes ${images}
+
+      - name: Generate SLSA Provenance with Cosign
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          DIGEST: ${{ steps.build-push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          echo "Generating SLSA provenance attestation"
+          # Get the primary image reference
+          IMAGE_REF=$(echo "${TAGS}" | head -n1)
+          
+          # Generate provenance predicate
+          cat > provenance-predicate.json <<EOF
+          {
+            "buildType": "https://github.com/chainguard-dev/actions/docker-build",
+            "builder": {
+              "id": "https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            },
+            "invocation": {
+              "configSource": {
+                "uri": "git+https://github.com/${{ github.repository }}",
+                "digest": {
+                  "sha1": "${{ github.sha }}"
+                },
+                "entryPoint": ".github/workflows/docker-build-push.yml"
+              }
+            },
+            "metadata": {
+              "buildStartedOn": "${{ github.event.head_commit.timestamp }}",
+              "buildFinishedOn": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+              "completeness": {
+                "parameters": true,
+                "environment": false,
+                "materials": true
+              },
+              "reproducible": false
+            },
+            "materials": [
+              {
+                "uri": "git+https://github.com/${{ github.repository }}",
+                "digest": {
+                  "sha1": "${{ github.sha }}"
+                }
+              },
+              {
+                "uri": "docker://cgr.dev/chainguard/node:latest-dev"
+              },
+              {
+                "uri": "docker://cgr.dev/chainguard/node:latest"
+              }
+            ]
+          }
+          EOF
+          
+          # Attest with Cosign
+          cosign attest --yes \
+            --predicate provenance-predicate.json \
+            --type slsaprovenance \
+            "${IMAGE_REF}@${DIGEST}"
 
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
