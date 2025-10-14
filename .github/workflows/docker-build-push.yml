@@ -251,6 +251,21 @@ jobs:
           format: spdx-json
           output-file: sbom.spdx.json
 
+      - name: Attest SBOM with Cosign
+        if: github.event_name != 'pull_request' && hashFiles('sbom.spdx.json') != ''
+        continue-on-error: true
+        env:
+          DIGEST: ${{ steps.build-push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          IMAGE_REF=$(echo "${TAGS}" | head -n1)
+          echo "Attaching SBOM attestation to ${IMAGE_REF}@${DIGEST}"
+          cosign attest --yes \
+            --predicate sbom.spdx.json \
+            --type spdx \
+            "${IMAGE_REF}@${DIGEST}"           
+            echo "✅ SBOM attestation complete"
+            
       - name: Upload SBOM
         uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request' && hashFiles('sbom.spdx.json') != ''
