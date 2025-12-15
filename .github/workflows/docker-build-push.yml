@@ -235,7 +235,7 @@ jobs:
           echo "✅ VEX attestation complete"
 
       - name: Upload VEX as artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request' && hashFiles('vex.json') != ''
         with:
           name: vex
@@ -267,7 +267,7 @@ jobs:
             echo "✅ SBOM attestation complete"
             
       - name: Upload SBOM
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: github.event_name != 'pull_request' && hashFiles('sbom.spdx.json') != ''
         with:
           name: sbom
